@@ -1440,11 +1440,10 @@ export default InAxis.extend({
         .append(! useBoth ? tagName : eitherTagFn);
       function eitherTagFn(d) {
         let
-        /** similar logic to pathOrRect(), can factor both to use usePathFn().  */
-        tagName = (
-            (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
-            (useDiamond && showDiamondP(y, d))
-          ) ? 'path' : 'rect',
+        /** similar condition logic to pathOrRect().  */
+        tagName = 
+          usePathFn.apply(this, [d /*, i, g*/])
+          ? 'path' : 'rect',
         tag = createElementSvg(tagName);
         return tag;
       }
@@ -1457,10 +1456,8 @@ export default InAxis.extend({
         let
         xFn =
           (d) => {
-            let usePath = (
-              (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
-                (useDiamond && showDiamondP(y, d))
-            );
+            let usePath = 
+                usePathFn.apply(this, [d /*, i, g*/]);
             return usePath ? forPath : forRect;
           },
         /** If the conditions are constant, values can be returned directly instead of via a function. */
@@ -1470,9 +1467,12 @@ export default InAxis.extend({
           xFn;
         return value;
       }
-      const usePathFn = (d, i, g) => {
-        /** `this` is not yet used. */
-        let usePath = 
+      /** @return true if a <path> tag should be used, otherwise <rect>.
+       * @param d The signature is nominally (datum, index, group) 
+       * for calling from d3;  `this`, index, group are not used */
+      function usePathFn (d /*, i, g*/) {
+        /** Can change this function to `=>` if `this` is required - it is not yet used. */
+        const usePath = 
             (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
             (useDiamond && showDiamondP(y, d));
         return usePath;
