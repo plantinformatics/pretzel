@@ -24,8 +24,9 @@ export logN=/var/log/nginx
 export etcN=/etc/nginx
 export lfC=--log-format=COMBINED
 
-# Docker container name of 
-export DPID=$(docker ps --filter=ancestor=plantinformaticscollaboration/pretzel:v3.11.0 --format '{{ .ID }}')
+# Docker container name of Pretzel API server
+# This filter also works, but requires update : --filter=ancestor=plantinformaticscollaboration/pretzel:v3.11.0
+export DPID=$(docker ps --filter=name=$composeName-api-1 --format '{{ .ID }}')
 
 #-------------------------------------------------------------------------------
 
@@ -36,7 +37,8 @@ function access_log()
 function access_logs()
 {
   cd $logN
-  for gf_i in $(ls -rt access.log-*.gz); do sudo zcat  $i  ; done;
+  # echo lists in time order (same as ls -rt) because of the name format.
+  for gf_i in $(sudo bash -c "echo access.log-*.gz"); do sudo zcat  $gf_i  ; done;
   sudo cat access.log-$(date +%Y%m%d);
   sudo cat access.log
 }
