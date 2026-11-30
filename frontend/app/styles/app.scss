@@ -2251,6 +2251,19 @@ div.genotype label
   justify-content: flex-end;
 }
 
+/** Not related to bootstrap flex-row, this provides a group of buttons and text spans with flex. */
+.flex-row-controls
+{
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.flex-row-controls > div
+{
+  flex-grow: 1;
+}
+
+
 .GenotypeFeatureList
 {
   padding : 1em;
