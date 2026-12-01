@@ -1,6 +1,7 @@
 import $ from 'jquery';
 import { inject as service } from '@ember/service';
 import Route from '@ember/routing/route';
+import { later } from '@ember/runloop';
 import RSVP, { Promise } from 'rsvp';
 import AuthenticatedRouteMixin from '../utils/ember-simple-auth-mixin-replacements/authenticated-route-mixin';	// ember-simple-auth/mixins/
 
@@ -155,11 +156,17 @@ let config = {
      * because they are not valid db ids, i.e. 24 hex characters
      */
     const dbBlocksToView = params.mapsToView?.filter(blockId => ! blockId.includes('_'));
+    const
+    controller = this.controllerFor(this.fullRouteName),
+    /** load Features of QTLs & Haplotypes because they are valueComputed. */
+    loadBlocks = () => controller.actions.loadBlockIds.apply(controller, [dbBlocksToView, true]);
     let viewedBlocksTasks = dbBlocksToView.length ?
         thenOrNow(this.blocksLimitsTask, () => getBlocks.apply(blockService, [dbBlocksToView])) :
         RSVP.cast([]);
+    if (dbBlocksToView.length) {
+      viewedBlocksTasks.then(later(loadBlocks, 5000));
+    }
     const
-    controller = this.controllerFor(this.fullRouteName),
     userSettings = this.controlsService.userSettings,
     layout = controller.layout,
     /** Includes user settings such as .tablesPanelRight; that is also present

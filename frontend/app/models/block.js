@@ -448,6 +448,11 @@ export default Model.extend({
    * will likely also require parent data, which is retrieved by
    * loadRequiredData() -> referencedFeaturesOf().
    *
+   * This does not check the values of Feature attributes; instead it checks if
+   * .tags[] contains 'QTL' or 'Haplotype'.  It is possible for QTL or Haplotype
+   * Features to have .value [start, end] instead of using .flankingMarkers.
+   * That check could be done if required for uses of valueComputed().
+   *
    * @return true if a feature value is not used directly as a position within the parent reference assembly
    * but is calculated from feature data.
    */
@@ -1988,6 +1993,14 @@ export default Model.extend({
      * first, except for hasTag('Germinate') which does not yet support
      * featuresCounts so use getFeatures().
      * featuresCountIncludingZoom is not updated if featuresCountsResultsFiltered is [].
+     *
+     * For QTLs and Haplotypes (recognised via valueComputed),
+     * featuresCountsResultsFiltered.length > 0, but each element contains 0
+     * features if they are positioned via .flankingMarkers (which reference to
+     * the parent), because their position is not (currently) calculated in the
+     * server, so they are excluded by the brushed domain.
+     * Their .featuresCountIncludingZoom is 0 and blockFeaturesInterval will
+     * filter them out because they have Position 0.
      */
     count = (this.get('featuresCountsResultsFiltered.length') && this.get('featuresCountIncludingZoom')) ||
         (isGerminate && this.featureCountProrata(this.get('features.length')??0)),
