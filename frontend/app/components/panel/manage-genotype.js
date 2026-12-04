@@ -1004,11 +1004,15 @@ export default class PanelManageGenotypeComponent extends Component {
 
   /** tSNP-based filter selection : toggle selection of a haplotype.
    * filterTypeName = 'haplotype'
+   *
+   * This haplotype is the group of Features in the Block which are in the same
+   * tagged-SNP-set i.e. they are a block of features which are in high LD, and
+   * have the same .values.tSNP.
    */
   @action
-  haplotypeToggle(feature, haplotype) {
+  haplotypeToggleLDBlock(feature, haplotype) {
     const
-    fnName = 'haplotypeToggle',
+    fnName = 'haplotypeToggleLDBlock',
     block = feature.get('blockId'),
     filterTypeName = 'haplotype',
     filters = this.blockSampleFilters(block, filterTypeName);
@@ -1515,7 +1519,7 @@ export default class PanelManageGenotypeComponent extends Component {
 
   //----------------------------------------------------------------------------
   /** copied, with haplotype -> feature : blockHaplotypeFilters(),
-   * haplotypeToggle(), haplotypeFiltersClear(), haplotypeFiltersApply(),
+   * haplotypeToggleLDBlock(), haplotypeFiltersClear(), haplotypeFiltersApply(),
    * haplotypeFiltersSet().
    * Now replaced by : blockSampleFilters(, 'feature'),
    * sampleFiltersClear(, 'feature'),
