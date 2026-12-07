@@ -169,6 +169,20 @@ class SampleFiltersCount extends EmberObject {
 /** copied from matrix-view.js to enable build-time code deletion;  see comment there. */
 const sampleFilterTypeNameModal = false;
 
+/** if true, remove samples from .selectedSamplesText if they are not in a
+ * received filtered samples result from genotypeSamples(); see comment in
+ * vcfGenotypeSamplesDataset().  It's easy when .filterSamplesByHaplotype and
+ * changing selected SNPs to get an empty list of filtered samples, which will
+ * clear all of the user's .selectedSamplesText, which makes this a mis-feature.
+ *
+ * Users also report that although this was effectively true prior to this
+ * commit, it didn't seem to consistently change the displayed sample columns
+ * from a SNP selection action; it does change sample column order, which is
+ * sufficient feedback.
+ */
+const selectedSamplesTextConstrainedToFilter = false;
+
+
 //--------------------------------------
 
 /** Display dummy column headings when the table is empty.
@@ -3145,7 +3159,8 @@ export default class PanelManageGenotypeComponent extends Component {
              * out but are of interest for them.  Not filtering here would
              * enable them to collate the union of a series of queries.
              */
-            if (this.selectedSamplesText && this.urlOptions.filterSelectedSamples) {
+            if (selectedSamplesTextConstrainedToFilter &&
+                this.selectedSamplesText && this.urlOptions.filterSelectedSamples) {
               this.selectedSamples = this.selectedSamplesText
                 .split('\n')
                 .filter(sample => sampleNames.includes(sample));
