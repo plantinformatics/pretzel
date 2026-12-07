@@ -1414,6 +1414,7 @@ export default InAxis.extend({
       block = thisAt.lookupBlock(blockId),
       isPhased = block && (block.hasTag('phased') || block.get('datasetId._meta.phased')),
       isQtl = block && block.get('isQTL'),
+      isHaplotype = ! subElements && block && block.get('isHaplotype'),
       /** true to enable use of 5-point <path> (rectangle+triangle) as an
        * alternate representation, with the triangle vertex indicating
        * direction. */
@@ -1424,27 +1425,26 @@ export default InAxis.extend({
       /** true means <rect> will not be used - only <path> (rectangle+triangle).
        * This is relevant if useTriangle.
        */
-      alwaysTri = ! useDiamond;
+      alwaysTri = ! useDiamond && ! isHaplotype;
       let
       /** true for the 3-point <path>. This is not alternated with <rect>, i.e. useBoth is false
        * This is exclusive with useTriangle, which uses a 5-point "triangle".
        */
-      useTriangle3 = isPhased && ! subElements,
+      useTriangle3 = isPhased && ! subElements && ! isHaplotype,
       /** true when using <path> */
       usePath = useTriangle3 || useTriangle,
       /** true when using either <rect> or <path> depending on zoom
        * (triangle point is only visible when zoomed in).  */
-      useBoth = (useTriangle && ! alwaysTri) || useDiamond,
+      useBoth = (useTriangle && ! alwaysTri) || useDiamond || isHaplotype,
       tagName = ['rect', 'path'][+usePath],
       ra = re
         .append(! useBoth ? tagName : eitherTagFn);
       function eitherTagFn(d) {
         let
-        /** similar logic to pathOrRect(), can factor both to use usePathFn().  */
-        tagName = (
-            (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
-            (useDiamond && showDiamondP(y, d))
-          ) ? 'path' : 'rect',
+        /** similar condition logic to pathOrRect().  */
+        tagName = 
+          usePathFn.apply(this, [d /*, i, g*/])
+          ? 'path' : 'rect',
         tag = createElementSvg(tagName);
         return tag;
       }
@@ -1457,26 +1457,32 @@ export default InAxis.extend({
         let
         xFn =
           (d) => {
-            let usePath = (
-              (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
-                (useDiamond && showDiamondP(y, d))
-            );
+            let usePath = 
+                usePathFn.apply(this, [d /*, i, g*/]);
             return usePath ? forPath : forRect;
           },
         /** If the conditions are constant, values can be returned directly instead of via a function. */
         value = 
           (useTriangle && alwaysTri) ? forPath : 
-          (! useTriangle && ! useDiamond) ? forRect :
+          (! useTriangle && ! useDiamond && ! isHaplotype) ? forRect :
           xFn;
         return value;
       }
-      const usePathFn = (d, i, g) => {
-        /** `this` is not yet used. */
-        let usePath = 
+      /** @return true if a <path> tag should be used, otherwise <rect>.
+       * @param d The signature is nominally (datum, index, group) 
+       * for calling from d3;  `this`, index, group are not used */
+      function usePathFn (d /*, i, g*/) {
+        /** Can change this function to `=>` if `this` is required - it is not yet used. */
+        const usePath = 
+            useHaplotypeFn(d) ||
             (useTriangle && (alwaysTri || showTriangleP(y, d))) ||
             (useDiamond && showDiamondP(y, d));
         return usePath;
       };
+      function useHaplotypeFn(d) {
+        const feature = thisAt.featureData2Feature.get(d);
+        return ! subElements && feature?.get('blockId.isHaplotype');
+      }
       let configureHoverFn = isQtl ? thisAt.configureQtlHover(thisAt) : (subElements ? configureSubTrackHover : configureTrackHover);
       ra
         .attr('class', 'track')
@@ -1528,7 +1534,7 @@ export default InAxis.extend({
       dLog('rm', rm.node(), 'es', (trace > 1) ? es.nodes() : es.size(), es.node());
       ra
         .attr('y', (d,i,g) => usePathFn.apply(this, [d, i, g]) ? undefined : yEnd.apply(this, [d, i, g]));
-      if (! useTriangle && ! useDiamond) {
+      if (! useTriangle && ! useDiamond && ! isHaplotype) {
         ra
           .call(positionUpdate);
         let rmt =
@@ -1566,7 +1572,8 @@ export default InAxis.extend({
               diamondWidth = minWidth * (thisAt.controlsView.diamondWidth || 1),
               rectWidth = isQtl ? diamondWidth : width,
               pastLayerMax = d.layer > layerModulus,
-              pathDFn = useDiamond ? (
+              pathDFn = useHaplotypeFn(d) ?
+                (d) => haplotypePath(d, width, x) : useDiamond ? (
                 pastLayerMax ?
                   (d,i,g) => verticalLinePath(y, d, diamondWidth, x) :
                   (d,i,g) => diamondPath(y, d, diamondWidth, x) ):
@@ -1621,6 +1628,26 @@ export default InAxis.extend({
           .attr('x', xPosnS(subElements))
           .attr('y', yPosn)
           .attr('height' , height);
+      }
+      /** Serifed capital I, with the same bounds as the default rectangle. */
+      function haplotypePath(d, width, x) {
+        const
+        top = yPosn(d),
+        h = height(d),
+        bottom = top + h,
+        serifHeight = Math.min(width / 4, h / 4),
+        stemLeft = x + width / 3,
+        stemRight = x + width * 2 / 3,
+        right = x + width,
+        points = [
+          [x, top], [right, top],
+          [right, top + serifHeight], [stemRight, top + serifHeight],
+          [stemRight, bottom - serifHeight], [right, bottom - serifHeight],
+          [right, bottom], [x, bottom],
+          [x, bottom - serifHeight], [stemLeft, bottom - serifHeight],
+          [stemLeft, top + serifHeight], [x, top + serifHeight]
+        ];
+        return d3.line()(points) + 'Z';
       }
       /** zoom:Reset will generally replace feature tracks with
        * features counts charts (axis-charts.js), depending on

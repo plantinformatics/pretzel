@@ -347,7 +347,7 @@ export default Component.extend(AxisEvents, {
     let features, listName;
     if (! event.shiftKey) {
       if (feature.get('blockId.isHaplotype')) {
-        dLog(fnName, 'haplotypeToggle', feature.name );
+        dLog(fnName, 'haplotypeToggle', feature.name, !!this.manageGenotype);
         this.manageGenotype?.haplotypeToggle(feature);
       }
       this.selected.clickLabel(feature);

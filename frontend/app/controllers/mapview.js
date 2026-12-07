@@ -318,6 +318,26 @@ export default Controller.extend(Evented, componentQueryParams.Mixin, {
         related.forEach((block) => this.actions.getSummaryAndData.apply(this, [block]));
       }
     },
+    /** For the given blockIds, call .loadBlock().
+     * This is used when loading blocks from the URL.
+     * Only required for valueComputed; other types are loaded OK via brushedDomain.
+     * This utilises getSummaryAndData() -> loadRequiredData().
+     * @param valueComputed	if true, then only blocks with block.valueComputed are loaded
+     * i.e. QTLs and Haplotypes with Features with .flankingMarkers
+     */
+    loadBlockIds(blockIds, valueComputed) {
+      const
+      fnName = 'loadBlockIds';
+      blockIds.forEach(blockId => {
+        const block = this.blockFromId(blockId);
+        dLog(fnName, blockId, block?.brushName, block?.valueComputed);
+        if (block && (! valueComputed || block.valueComputed)) {
+          /* pass view=true so that viewRelatedBlocks() does not un-view block
+           * and related blocks */
+          this.actions.loadBlock.apply(this, [block, true]);
+        }
+      });
+    },
     getSummaryAndData(block) {
       /* Before progressive loading this would load the data (features) of the block.
        * Now it just loads summary information : featureCount (block total) and

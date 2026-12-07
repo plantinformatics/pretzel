@@ -259,8 +259,8 @@ export default class EmberMulti2SelectComponent extends Component {
           rowEntries.push(entry);
         }
         return ! ok;
-        dLog(fnName, sampleIndex, sampleName, values, rowEntries, mismatchIndex);
       });
+      dLog(fnName, sampleIndex, sampleName, values, rowEntries, mismatchIndex);
       if (mismatchIndex === -1) {
         rowEntries.push(['genotypeID', sampleName]);	// or genotypeId
         const row = Object.fromEntries(rowEntries);

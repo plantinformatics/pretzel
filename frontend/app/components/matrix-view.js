@@ -2440,7 +2440,7 @@ div#observational-table \
   //----------------------------------------------------------------------------
 
   /** Called from selection in LD Block / Haplotype column, which will toggle selection of this LD Block / Haplotype (tSNP).
-   * manage-genotype passes in action haplotypeToggle, with signature (feature, haplotype).
+   * manage-genotype passes in action haplotypeToggleLDBlock, with signature (feature, haplotype).
    * @return LD Block : feature.values.tSNP
    */
   haplotypeToggleRC(row, col) {
@@ -2455,7 +2455,7 @@ div#observational-table \
       haplotype = feature.values?.tSNP;
       dLog(fnName, coords, feature.name, haplotype);
       if (haplotype) {
-        this.haplotypeToggle(feature, haplotype);
+        this.haplotypeToggleLDBlock(feature, haplotype);
         this.filterSamplesBySelectedHaplotypes();
       }
     }

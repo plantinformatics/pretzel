@@ -169,6 +169,20 @@ class SampleFiltersCount extends EmberObject {
 /** copied from matrix-view.js to enable build-time code deletion;  see comment there. */
 const sampleFilterTypeNameModal = false;
 
+/** if true, remove samples from .selectedSamplesText if they are not in a
+ * received filtered samples result from genotypeSamples(); see comment in
+ * vcfGenotypeSamplesDataset().  It's easy when .filterSamplesByHaplotype and
+ * changing selected SNPs to get an empty list of filtered samples, which will
+ * clear all of the user's .selectedSamplesText, which makes this a mis-feature.
+ *
+ * Users also report that although this was effectively true prior to this
+ * commit, it didn't seem to consistently change the displayed sample columns
+ * from a SNP selection action; it does change sample column order, which is
+ * sufficient feedback.
+ */
+const selectedSamplesTextConstrainedToFilter = false;
+
+
 //--------------------------------------
 
 /** Display dummy column headings when the table is empty.
@@ -843,6 +857,12 @@ export default class PanelManageGenotypeComponent extends Component {
   rowLimitMessage = null;
   @tracked
   samplesLimitMessage = null;
+  /** Message displayed in the GUI to inform the user that clicking on the
+   * "selected" triangle of a Haplotype is inactive if there are no VCF
+   * Genotype datasets visible.
+  */
+  @tracked
+  haplotypeInactiveMessage = null;
 
   @action
   rowLimitInput(event) {
@@ -996,10 +1016,17 @@ export default class PanelManageGenotypeComponent extends Component {
     return filters;
   }
 
+  /** tSNP-based filter selection : toggle selection of a haplotype.
+   * filterTypeName = 'haplotype'
+   *
+   * This haplotype is the group of Features in the Block which are in the same
+   * tagged-SNP-set i.e. they are a block of features which are in high LD, and
+   * have the same .values.tSNP.
+   */
   @action
-  haplotypeToggle(feature, haplotype) {
+  haplotypeToggleLDBlock(feature, haplotype) {
     const
-    fnName = 'haplotypeToggle',
+    fnName = 'haplotypeToggleLDBlock',
     block = feature.get('blockId'),
     filterTypeName = 'haplotype',
     filters = this.blockSampleFilters(block, filterTypeName);
@@ -1506,7 +1533,7 @@ export default class PanelManageGenotypeComponent extends Component {
 
   //----------------------------------------------------------------------------
   /** copied, with haplotype -> feature : blockHaplotypeFilters(),
-   * haplotypeToggle(), haplotypeFiltersClear(), haplotypeFiltersApply(),
+   * haplotypeToggleLDBlock(), haplotypeFiltersClear(), haplotypeFiltersApply(),
    * haplotypeFiltersSet().
    * Now replaced by : blockSampleFilters(, 'feature'),
    * sampleFiltersClear(, 'feature'),
@@ -1652,6 +1679,21 @@ export default class PanelManageGenotypeComponent extends Component {
     /** expect that .Allele is nucleotides, not numeric */
     alleles = [... values.Allele],
     featureNames = values.flankingMarkers;
+
+    //--------------------------------------------------------------------------
+    /** .brushedOrViewedVCFBlocksVisible (i.e. .gtBlocks) has
+     * .filterBy('visible') but also does .filterBy('brushedDomain');
+     */
+    if (! this.brushedOrViewedVCFBlocks.filterBy('block.visible').length) {
+      this.haplotypeInactiveMessage = 'View a VCF Genotype dataset to enable Haplotype selection.';
+      dLog(fnName, 'no brushedOrViewedVCFBlocks', this.brushedOrViewedVCFBlocks, alleles, values.Allele, values.flankingMarkers);
+      return;
+    } else {
+      this.haplotypeInactiveMessage = null;
+    }
+    //--------------------------------------------------------------------------
+
+
     featureNames.forEach((featureName, i) => {
       const a = alleles[i];
       function logMsg(msg) {
@@ -1743,6 +1785,7 @@ export default class PanelManageGenotypeComponent extends Component {
   // ---------------------------------------------------------------------------
 
   /** @return array of blocks and the haplotypes selected on them for filtering samples.
+   * [{ block: Block, sampleFilters: { haplotype: [...] } }, ...]
    */
   @computed('brushedOrViewedVCFBlocks')
   get blocksHaplotypeFilters() {
@@ -1751,7 +1794,11 @@ export default class PanelManageGenotypeComponent extends Component {
     return blocksF;
   }
   /** Collate sample filters across axisBrushes[].block
-   * @return [ {block, [filterTypeName] : sample filters of block for filterTypeName }, ... ]
+   * @return
+   * [ {
+   *   block : Block,
+   *   sampleFilters : { [filterTypeName] : sample filters of block for filterTypeName }
+   * }, ... ]
    * - parallel to axisBrushes.
    */
   blocksSampleFilters(filterTypeName) {
@@ -1789,6 +1836,7 @@ export default class PanelManageGenotypeComponent extends Component {
     return sampleFilters;
   }
   /** @return array of blocks and the features selected on them for filtering samples.
+   * [ { block: Block, sampleFilters: { feature: [ Feature ... ] } }
    */
   @computed('brushedOrViewedVCFBlocks')
   get blocksFeatureFilters() {
@@ -1797,6 +1845,7 @@ export default class PanelManageGenotypeComponent extends Component {
     return blocksF;
   }
   /** @return array of blocks and the variantIntervals selected on them for filtering samples.
+   * [ { block: Block, sampleFilters: { variantInterval: [...] } }
    */
   @computed('brushedOrViewedVCFBlocks')
   get blocksVariantIntervalFilters() {
@@ -1804,7 +1853,9 @@ export default class PanelManageGenotypeComponent extends Component {
     blocksF = this.blocksSampleFilters('variantInterval');
     return blocksF;
   }
-  /** Blocks of selected Variant Intervals  */
+  /** Blocks of selected Variant Intervals.
+   * @return Array [ Block, ...]
+   */
   @computed(
     'brushedOrViewedVCFBlocks',
     // .viewed[] for the variantInterval (non-VCF) blocks
@@ -1826,11 +1877,13 @@ export default class PanelManageGenotypeComponent extends Component {
     return blocks;
   }
 
-
+  /** @return text string for scope of brushed Block .lookupBlock
+   * This is Block .name not .scope - see comment in .lookupScope) 
+  */
   @computed('brushedOrViewedVCFBlocks')
   get brushedOrViewedScope () {
     const fnName = 'brushedOrViewedScope';
-    const scope = this.lookupScope || this.brushedOrViewedVCFBlocks.mapBy('scope').uniq();
+    const scope = this.lookupScope || this.brushedOrViewedVCFBlocks.mapBy('block.name').uniq();
     dLog(fnName, scope);
     return scope;
   }
@@ -1842,6 +1895,7 @@ export default class PanelManageGenotypeComponent extends Component {
    * the brush; if instead they would like to see genotypes of blocks which are
    * not brushed, then this filter on .brushedDomain can be moved to
    * vcfGenotypeLookupAllDatasets().
+   * @return Block
    */
   @computed('brushedOrViewedVCFBlocks')
   get brushedOrViewedVCFBlocksVisible () {
@@ -1861,6 +1915,7 @@ export default class PanelManageGenotypeComponent extends Component {
   /** genotype datasets on the brushed / viewed axes
    * The result datasets are unique, i.e. a dataset will be appear once in the
    * result although it may contain multiple blocks which are brushed or viewed.
+   * @return [ Dataset, ... ]
    */
   @computed('brushedOrViewedVCFBlocks')
   get gtDatasets () {
@@ -1959,6 +2014,14 @@ export default class PanelManageGenotypeComponent extends Component {
 
   /** @return the {axisBrush, vcfBlock} selected via the GUI,
    * dataset tabs (originally a pull-down).
+   * {
+   *   axisBrush : {
+   *     block : Block - axis Reference Block,
+   *     brushedDomain: [start, end],
+   *     filePath : "utils/draw/axis-brush.js:AxisBrushObject",
+   *     id: axis Reference Block id, zoomCounter: number },
+   *  block : Block - vcfBlock}
+   * This is equivalent to utils/draw/axis-brush.js : BrushedBlock
    */
   @computed('brushedOrViewedVCFBlocks', 'axisBrushBlockIndex')
   get axisBrushBlock() {
@@ -2419,6 +2482,7 @@ export default class PanelManageGenotypeComponent extends Component {
   /** Return brushed VCF blocks
    *
    * @return [{axisBrush, vcfBlock}, ...]
+   * i.e. [BrushedBlock, ... ], see also header comment of .axisBrushBlock() .
    * axisBrush will be repeated when there are multiple vcfBlocks on the axis of that axisBrush.
    * @desc
    * Dependency on .viewed provides update when a data block is added to an axis which is brushed.
@@ -2573,8 +2637,10 @@ export default class PanelManageGenotypeComponent extends Component {
   //----------------------------------------------------------------------------
 
   /** @return a mapping from datasets -> block colour
+   * Map : Dataset -> text colour name
    * @desc
    * Also set .brushedOrViewedVCFDatasets : array of datasets of brushedOrViewedVCFBlocks.
+   * [ Dataset, ... ]
    */
   @computed('brushedOrViewedVCFBlocks')
   get datasetsColour() {
@@ -3093,7 +3159,8 @@ export default class PanelManageGenotypeComponent extends Component {
              * out but are of interest for them.  Not filtering here would
              * enable them to collate the union of a series of queries.
              */
-            if (this.selectedSamplesText && this.urlOptions.filterSelectedSamples) {
+            if (selectedSamplesTextConstrainedToFilter &&
+                this.selectedSamplesText && this.urlOptions.filterSelectedSamples) {
               this.selectedSamples = this.selectedSamplesText
                 .split('\n')
                 .filter(sample => sampleNames.includes(sample));

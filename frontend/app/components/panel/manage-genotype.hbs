@@ -78,7 +78,7 @@
           {{#let 'Controls' as |tabTypeName|}}
             {{#let (compute (action this.tabName2Id tabTypeName)) as |tabId|}}
               <nav.item class="active-detail" @active={{bs-eq tab.activeId tabId}}><a class={{concat "nav-link " (if (bs-eq tab.activeId tabId) "active")}} href={{concat "#" tabId}} role="tab" onclick={{action tab.select tabId}}>{{tabTypeName}}</a>
-                <div>{{!-- this.blocksHaplotypeFilters.mapBy('filters').flat() --}}</div>
+                <div>{{!-- this.blocksHaplotypeFilters.mapBy('sampleFilters.haplotype').flat() --}}</div>
               </nav.item>
             {{/let}}
           {{/let}}
@@ -1014,9 +1014,11 @@ While scrolling through the Genotype Table this updates to show where the curren
         <span>VCF Lookup Region limit is {{this.intervalLimit}}Mb</span>
       {{/if}}
     {{/unless}}
+    {{!-- these are duplicated below --}}
     {{this.rowLimitMessage}}
     {{this.samplesLimitMessage}}
     {{this.areaLimitMessage}}
+    {{this.haplotypeInactiveMessage}}
     </div>
 
     {{!-----------------------------------------------------------------------}}
@@ -1094,6 +1096,7 @@ While scrolling through the Genotype Table this updates to show where the curren
 
   <div class="panel-body">
 
+    <div class="flex-row-controls">
       {{!-- these are copied from main dialog --}}
       {{#if this.urlOptions.advanced}}
       <div>
@@ -1127,14 +1130,30 @@ While scrolling through the Genotype Table this updates to show where the curren
       </div>
 
       {{#if (and @userSettings.filterSamplesByHaplotype this.vcfGenotypeSamplesCount ) }}
+        {{!-- wrap with div so the div grows instead of the button --}}
         <div>
-          <EmberTooltip @side="bottom" @delay=500>
-            <span>Count of VCF Genotype Samples filtered By Haplotype in {{this.lookupDatasetId}} {{this.lookupBlock.datasetId._meta.displayName}}</span>
-          </EmberTooltip>
-          <span class="sample-count">{{this.vcfGenotypeSamplesCount}}</span>
+          <button type="button" class="btn btn-info btn-xs"
+            onclick={{action this.copyHaplotypesToClipboard}} >
+            Copy Haplotypes
+            <EmberTooltip @side="top-start" @delay=500>
+              <span>For the viewed datatasets, copy the selected SNPs and genotype pattern to the clipboard, in the format of the Haplotype spreadsheet.</span>
+            </EmberTooltip>
+          </button>
         </div>
+
+        <div>
+          {{this.lookupDatasetId}} &nbsp; {{this.featureFiltersCountOfDatasetInBrushedDomain.length}} SNPs
+          <span>
+            <EmberTooltip @side="bottom" @delay=500>
+              <span>Count of VCF Genotype Samples filtered By Haplotype in {{this.lookupDatasetId}} {{this.lookupBlock.datasetId._meta.displayName}}</span>
+            </EmberTooltip>
+            <span class="sample-count">{{this.vcfGenotypeSamplesCount}} Samples</span>
+          </span>
+        </div>
+
       {{/if}}
 
+    </div>      {{!-- flex-row-controls --}}
 
       {{#unless this.genolinkSearchURL}}
         {{!-- genolinkSearchURL is nullish if there are no samples selected
@@ -1204,10 +1223,12 @@ While scrolling through the Genotype Table this updates to show where the curren
 
 
 
+      {{!-- these are duplicated above --}}
       <div>
         {{this.rowLimitMessage}}
         {{this.samplesLimitMessage}}
         {{this.areaLimitMessage}}
+        {{this.haplotypeInactiveMessage}}
       </div>
 
 
@@ -1321,7 +1342,7 @@ While scrolling through the Genotype Table this updates to show where the curren
   selectedBlock=@selectedBlock
   blockSamples=true
   displayForm=this.requestFormat
-  haplotypeToggle=this.haplotypeToggle
+  haplotypeToggleLDBlock=this.actions.haplotypeToggleLDBlock
   featureToggle=this.featureToggle
   variantIntervalToggle=this.variantIntervalToggle
   filterSamples=this.filterSamples
