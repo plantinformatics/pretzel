@@ -65,7 +65,7 @@ Deselect explicitly clears all recorded target SNPs that are currently selected,
 
 ## Loaded scope and lifecycle
 
-Apply only to SNPs loaded at the moment of selection. Later loads do not automatically extend the application. To include newly loaded SNPs, the user deselects and reselects. Preserve recorded target identity across ordinary loading; if Feature objects are replaced, rebind recorded targets by dataset and position without admitting new positions, or explicitly reset the affected selection.
+Apply only to SNPs loaded at the moment of selection. Later loads do not automatically extend the application. To include newly loaded SNPs, the user deselects and reselects. Subsequent loading preserves Feature object identity and merges new genotype values into the existing Feature.values object. Recorded target references therefore remain valid; no replacement detection, rebinding or replacement-triggered reset is required. This lifecycle behaviour is confirmed by the supplied addFeaturesJson()/mergeFeatureValues() excerpt from [vcf-feature.js](https://github.com/plantinformatics/vcf-genotype-brapi/blob/develop/src/utils/data/vcf-feature.js).
 
 Reset haplotype entries and their applied selection when the participating genotype dataset set changes, with a short explanation; this initial behaviour is accepted. Coordinate this with existing filter clear/copy/merge paths so a stale indicator cannot survive a reset. Keep unrelated manual SNPs wherever existing lifecycle behaviour permits. Hiding a target must not prevent clearing its recorded SNPs.
 
@@ -96,13 +96,13 @@ The summary describes the initial application, not live conformity after manual 
 - Position matching works despite differing SNP names; target base mismatch is excluded and reported. Numeric marker names remain names in legacy mode.
 - Duplicate sites, invalid positions, unequal lengths, wildcard and missing-call tokens: deterministic validation; no partial toggles.
 - Select then manually switch off one SNP, then deselect: all recorded SNPs remain off. Select then change an allele, then deselect: the edited SNP is removed. Applying over a manual selection sets the requested state; removal does not restore its former state. Manual row-wide edits remain available.
-- Later-loaded SNPs remain untouched until deselect/reselect; unmatched names do not reject other sites. Dataset changes reset application state. Zero matches reports zero. Clear, hidden targets and replaced Feature objects do not resurrect SNPs.
+- Later-loaded SNPs remain untouched until deselect/reselect; unmatched names do not reject other sites. Dataset changes reset application state. Zero matches reports zero. Clear and hidden targets do not resurrect SNPs. Loading additional values into existing Feature objects preserves recorded target references without extending the application to newly loaded SNPs.
 - Same selected base with a different unused REF/ALT allele is accepted; base matching neither is excluded.
 - Different manual allele on an unrelated SNP remains usable. LD-block selection and ordinary single-SNP selection with no active haplotype retain their behaviour.
 - Existing missing-policy/cache regression tests continue to pass. Add focused normalization/overlap and component workflow tests during implementation. No tests run for this design-only change.
 
 ## Resolved choices and refinements
 
-Resolved: SNP Positions → values.snpPositions; dataset changes may reset selection; application uses loaded SNPs only; manual edits remain unrestricted; deselection clears recorded SNPs rather than inverting them; full REF/ALT-pair validation is unnecessary. Interpret the clarification’s “position which does exist … omit” as “does not exist”, consistent with applying sites that are present.
+Resolved: SNP Positions → values.snpPositions; dataset changes may reset selection; application uses loaded SNPs only; manual edits remain unrestricted; deselection clears recorded SNPs rather than inverting them; full REF/ALT-pair validation is unnecessary. Confirmed: omit SNP positions that do not exist in the target dataset; with loaded-only lookup, report unmatched positions relative to the loaded scope.
 
-Remaining refinement: name-mode overlap detection is necessarily limited when differently named markers have no loaded coordinates. The proposed initial policy checks known positions and common scoped names, reports unresolved markers, and avoids additional lookup requirements. Confirm this lightweight policy if stricter rejection of unresolved definitions is desired. Optional region loading and red unmatched-position ticks remain future work.
+Accepted limitation: name-mode overlap detection is necessarily limited when differently named markers have no loaded coordinates. Check known positions and common scoped names, report unresolved markers, and do not require additional lookups. This policy is confirmed; no further decision is pending. Optional region loading and red unmatched-position ticks remain future work.
