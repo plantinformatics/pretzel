@@ -1,5 +1,6 @@
 const { findLastIndex } = require('lodash/array');  // 'lodash.findlastindex'
 const { pick } = require('lodash/object');
+const {parseHaplotypePositions} = require('./haplotype-positions');
 
 /* global exports */
 /* global require */
@@ -330,6 +331,30 @@ function sheetToDataset(
     .filter((f) => ! chromosomesToOmit || ! chromosomesToOmit.includes(f.Chromosome))  
     .map((f) => renameChromosome(f, chromosomeRenaming))
 
+    .filter((row) => {
+      if (sheetType !== 'Haplotype' || row.snpPositions === undefined) {
+        return true;
+      }
+      try {
+        const positions = parseHaplotypePositions(row.snpPositions);
+        if (positions === undefined) {
+          delete row.snpPositions;
+        } else {
+          if (typeof row.Allele !== 'string' || row.Allele.length !== positions.length) {
+            throw new Error('SNP Positions and Allele must have the same number of entries.');
+          }
+          if (row.flankingMarkers !== undefined &&
+              String(row.flankingMarkers).trim().split(/[,\s]+/).length !== positions.length) {
+            throw new Error('SNP Positions and Flanking Markers must have the same number of entries.');
+          }
+          row.snpPositions = positions;
+        }
+        return true;
+      } catch (error) {
+        dataset.errors.push('Haplotype ' + row.name + ': ' + error.message);
+        return false;
+      }
+    })
     .map(featureAttributes)
     .map(headerRow.includes('flankingMarkers') ? flankingMarkerValue : I)
     // .map(addValue0)
@@ -773,6 +798,7 @@ const headerRenaming = {
   End : 'end',
   Position : 'pos',
 
+  'SNP Positions' : 'snpPositions',
   'Flanking Markers' : 'flankingMarkers',
   'Flanking_Markers' : 'flankingMarkers',
 
