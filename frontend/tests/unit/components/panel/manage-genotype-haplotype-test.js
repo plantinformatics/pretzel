@@ -63,3 +63,37 @@ module('Unit | Component | panel/manage-genotype | missing haplotype calls', fun
     assert.deepEqual(get(block, 'genotypeSamplesFilteredByHaplotypes'), ['exact', 'missing']);
   });
 });
+
+module('Unit | Component | panel/manage-genotype | explicit SNP state', function() {
+  test('selection is idempotent and removal uses the manually edited allele', function(assert) {
+    const feature = EmberObject.create({blockId: EmberObject.create()});
+    const filters = [];
+    const symbol = Symbol.for('matchRef');
+    const calls = [];
+    const context = {
+      blockSampleFilters: () => filters,
+      featureToggle(target, column) {
+        calls.push(column);
+        const value = {Ref: true, Alt: false, Null: null}[column];
+        const index = filters.indexOf(target);
+        if (index >= 0 && target[symbol] === value) {
+          filters.splice(index, 1);
+        } else if (index < 0) {
+          filters.push(target);
+        }
+        target[symbol] = value;
+      },
+    };
+    const apply = (selected) => methods.featureSelectionSet.call(context, feature, 'Ref', selected);
+    apply(true);
+    apply(true);
+    assert.deepEqual(calls, ['Ref']);
+    context.featureToggle(feature, 'Alt');
+    apply(false);
+    assert.deepEqual(filters, []);
+    assert.equal(calls[calls.length - 1], 'Alt');
+    const count = calls.length;
+    apply(false);
+    assert.equal(calls.length, count, 'already-off SNP stays off');
+  });
+});

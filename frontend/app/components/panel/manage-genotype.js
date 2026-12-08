@@ -20,6 +20,7 @@ import { uniq, uniqWith, intersection } from 'lodash/array';
 import createIntervalTree from 'interval-tree-1d';
 
 import NamesFilters from '../../utils/data/names-filters';
+import { haplotypeTargetResolve } from '../../utils/data/haplotype-selection';
 import { toPromiseProxy, toArrayPromiseProxy, addObjectArrays, arrayClear } from '../../utils/ember-devel';
 import { thenOrNow, contentOf, pollCondition, promiseThrottle } from '../../utils/common/promises';
 import { responseTextParseHtml } from '../../utils/domElements';
@@ -1631,42 +1632,38 @@ export default class PanelManageGenotypeComponent extends Component {
    * Also accept : {'A', 'C', 'T', 'G'}, which is likely what users will have
    * for the SNPs selected via GWAS.
    */
-  featureToggleByName(featureName, allele) {
-    function blockFindFeatureByName(block)
-    {
-      return block.features.findBy('name', featureName);
-    }
-    const
-    fnName = 'featureToggleByName',
-    /** find the first feature in each of .gtBlocks which matches featureName.
-     * It is possible for feature name to be duplicated within a block,
-     * but it is not expected or useful in VCF datasets.
-     */
-    features = this.gtBlocks.map(blockFindFeatureByName).filter(f => f);
-    dLog(fnName, featureName, allele, features);
+  featureToggleByName(key, allele, options = {}) {
+    const targets = [], reports = [];
+    const blocks = options.blocks || this.gtBlocks;
+    blocks.forEach(block => {
+      const result = haplotypeTargetResolve(block.features, key, allele, options.keyType);
+      reports.push({block, key, ...result});
+      if (result.feature) {
+        targets.push(result);
+        if (!options.dryRun) {
+          if (options.selected === undefined) {
+            this.featureToggle(result.feature, result.columnName);
+          } else {
+            this.featureSelectionSet(result.feature, result.columnName, options.selected);
+          }
+        }
+      }
+    });
+    return {targets, reports};
+  }
 
-    if (! features.length) {
-      dLog(fnName, featureName, 'not found in', this.gtBlocks.mapBy('brushName').join(', '));
-    }
-
-    const featureToggle = (feature) => {
-      const
-      values = feature.values,
-      /** will probably standardise on Ref / Alt capitalisation, now that it is
-       * a recognised input field. */
-      ref = values.Ref || values.ref || values.REF,
-      alt = values.Alt || values.alt || values.ALT,
-      /** value is {'Ref'|'Alt'|'Null'}  */
-      columnName =
-        (allele === ref) ? 'Ref' : (allele == alt) ? 'Alt' : allele2ColumnName[allele];
-      if (! columnName) {
-        console.log(fnName, featureName, allele, 'not matched', ref, alt, columnName);
-      } else {
+  /** Explicit state for haplotype application; manual clicks retain toggle semantics. */
+  featureSelectionSet(feature, columnName, selected) {
+    const filters = this.blockSampleFilters(feature.get('blockId'), 'feature');
+    const present = filters.includes(feature);
+    if (selected) {
+      if (!present || feature[matchRefSymbol] !== MatchRef.columnNameToMatchRef[columnName]) {
         this.featureToggle(feature, columnName);
       }
-    };
-
-    features.forEach(featureToggle);
+    } else if (present) {
+      // Remove using the CURRENT allele, including manually edited Ref/Alt/Null.
+      this.featureToggle(feature, MatchRef.matchRef2Text[feature[matchRefSymbol]]);
+    }
   }
 
   /** Toggle each of the SNPs listed as .flankingMarkers in the given Haplotype Feature.
