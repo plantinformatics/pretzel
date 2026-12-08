@@ -20,7 +20,7 @@ import { uniq, uniqWith, intersection } from 'lodash/array';
 import createIntervalTree from 'interval-tree-1d';
 
 import NamesFilters from '../../utils/data/names-filters';
-import { haplotypeTargetResolve } from '../../utils/data/haplotype-selection';
+import { haplotypeTargetResolve, haplotypeDefinition, haplotypeOverlap } from '../../utils/data/haplotype-selection';
 import { toPromiseProxy, toArrayPromiseProxy, addObjectArrays, arrayClear } from '../../utils/ember-devel';
 import { thenOrNow, contentOf, pollCondition, promiseThrottle } from '../../utils/common/promises';
 import { responseTextParseHtml } from '../../utils/domElements';
@@ -1070,6 +1070,7 @@ export default class PanelManageGenotypeComponent extends Component {
   sampleFiltersClear(buttonTarget) {
     const fnName = 'sampleFiltersClear';
     const filterTypeName = this.args.userSettings.sampleFilterTypeName;
+    if (filterTypeName === 'feature') this.haplotypeSelectionsClear();
     dLog(fnName, filterTypeName);
     const
     abBlocks = this.brushedOrViewedVCFBlocks;
@@ -1155,6 +1156,9 @@ export default class PanelManageGenotypeComponent extends Component {
     previous_gtBlocks = this. previous_gtBlocks,
     changed = ! arraysSameReferences(previous_gtBlocks, this.gtBlocks);
     if (changed) {
+      if (this.selectedHaplotypes.length) {
+        this.haplotypeSelectionsClear('Haplotype selections cleared because genotype datasets changed.');
+      }
       this.previous_gtBlocks = this.gtBlocks,
     /** allow time for brushed features to be loaded.
      * Later, we can update after additional features are loaded, and also
@@ -1666,49 +1670,84 @@ export default class PanelManageGenotypeComponent extends Component {
     }
   }
 
-  /** Toggle each of the SNPs listed as .flankingMarkers in the given Haplotype Feature.
-   * Use the .Allele to provide the columnName for each SNP.
-   */
+  @tracked selectedHaplotypes = [];
+  @tracked haplotypeSelectionMessage = null;
+
+  /** Applying a haplotype snapshots loaded targets; manual edits remain unrestricted. */
+  @action
   haplotypeToggle(haplotypeFeature) {
-    const
-    fnName = 'haplotypeToggle',
-    values = haplotypeFeature.values,
-    /** expect that .Allele is nucleotides, not numeric */
-    alleles = [... values.Allele],
-    featureNames = values.flankingMarkers;
-
-    //--------------------------------------------------------------------------
-    /** .brushedOrViewedVCFBlocksVisible (i.e. .gtBlocks) has
-     * .filterBy('visible') but also does .filterBy('brushedDomain');
-     */
-    if (! this.brushedOrViewedVCFBlocks.filterBy('block.visible').length) {
-      this.haplotypeInactiveMessage = 'View a VCF Genotype dataset to enable Haplotype selection.';
-      dLog(fnName, 'no brushedOrViewedVCFBlocks', this.brushedOrViewedVCFBlocks, alleles, values.Allele, values.flankingMarkers);
-      return;
-    } else {
-      this.haplotypeInactiveMessage = null;
+    const selected = this.selectedHaplotypes.find(entry => entry.feature === haplotypeFeature);
+    if (selected) {
+      selected.targets.forEach(target => this.featureSelectionSet(target.feature, target.columnName, false));
+      this.selectedHaplotypes = this.selectedHaplotypes.filter(entry => entry !== selected);
+      this.haplotypeSelectionMessage = haplotypeFeature.name + ' deselected.';
+      this.haplotypeFiltersApply();
+      return {accepted: true, selected: false};
     }
-    //--------------------------------------------------------------------------
-
-
-    featureNames.forEach((featureName, i) => {
-      const a = alleles[i];
-      function logMsg(msg) {
-        dLog(fnName, msg, i, a, alleles, values.Allele, values.flankingMarkers);
-      }
-      if (! a) {
-        logMsg('no char at');
-      } else if (a == '.') {
-        /* It is easy at this point to accept '.', indicating the feature
-         * genotype value is not constrained.
-         * (this is for trial - suggested by a user) */
-        logMsg('skip');
-      } else {
-        logMsg('toggle');
-        this.featureToggleByName(featureName, a);
-      }
+    const sourceBlock = contentOf(haplotypeFeature.get('blockId'));
+    const reference = contentOf(sourceBlock.referenceBlock);
+    const blocks = this.gtBlocks.filter(block => reference && contentOf(block.referenceBlock) === reference);
+    if (!blocks.length) {
+      this.haplotypeSelectionMessage = 'View a VCF Genotype dataset on this reference chromosome to enable Haplotype selection.';
+      return {accepted: false};
+    }
+    let definition;
+    try {
+      definition = haplotypeDefinition(haplotypeFeature.values);
+    } catch (error) {
+      this.haplotypeSelectionMessage = error.message;
+      return {accepted: false};
+    }
+    const {keys, alleles, keyType} = definition;
+    const positions = keyType === 'position' ? keys.slice() : [];
+    const names = keyType === 'name' ? keys.slice() : [];
+    const targets = [], summaries = [];
+    // Resolve coordinates even for wildcard or allele-mismatching sites: overlap
+    // is about declared SNPs, not just targets which happen to apply today.
+    blocks.forEach(block => {
+      let applied = 0, unmatched = 0, alleleMismatch = 0, ambiguous = 0;
+      keys.forEach((key, index) => {
+        if (keyType === 'name') {
+          Array.from(block.features || []).filter(feature => feature.name === key).forEach(feature => {
+            const position = Number(feature.value_0 ?? feature.value?.[0]);
+            if (Number.isSafeInteger(position) && !positions.includes(position)) positions.push(position);
+          });
+        }
+        if (alleles[index] === '.') return;
+        const result = this.featureToggleByName(key, alleles[index], {blocks: [block], keyType, dryRun: true});
+        result.reports.forEach(report => {
+          if (report.reason === 'unmatched') unmatched++;
+          else if (report.reason === 'ambiguous') ambiguous++;
+          else if (report.reason === 'alleleMismatch') alleleMismatch++;
+          else applied++;
+        });
+        result.targets.forEach(target => {
+          if (!targets.some(existing => existing.feature === target.feature)) targets.push(target);
+        });
+      });
+      summaries.push(`${block.get('datasetId.id')}: ${applied} SNPs selected, ${unmatched} not present in loaded SNPs, ${alleleMismatch} allele mismatches, ${ambiguous} ambiguous.`);
     });
+    const entry = {feature: haplotypeFeature, name: haplotypeFeature.name, reference, positions, names, targets};
+    const overlap = haplotypeOverlap(entry, this.selectedHaplotypes);
+    if (overlap) {
+      const shared = positions.filter(position => overlap.positions.includes(position));
+      const sharedNames = names.filter(name => overlap.names.includes(name));
+      this.haplotypeSelectionMessage = `${entry.name} was not selected: SNPs overlap with ${overlap.name} (${[...shared, ...sharedNames].join(', ')}).`;
+      return {accepted: false};
+    }
+    targets.forEach(target => this.featureSelectionSet(target.feature, target.columnName, true));
+    entry.summary = summaries.join(' ');
+    this.selectedHaplotypes = [...this.selectedHaplotypes, entry];
+    this.haplotypeSelectionMessage = entry.summary;
     this.haplotypeFiltersApply();
+    return {accepted: true, selected: true};
+  }
+
+  haplotypeSelectionsClear(message = null) {
+    this.selectedHaplotypes.forEach(entry => entry.targets.forEach(target =>
+      this.featureSelectionSet(target.feature, target.columnName, false)));
+    this.selectedHaplotypes = [];
+    this.haplotypeSelectionMessage = message;
   }
 
   //----------------------------------------------------------------------------

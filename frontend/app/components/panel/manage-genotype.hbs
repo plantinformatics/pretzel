@@ -2,6 +2,20 @@
 
 {{this.selectedSampleEffect}}
 {{this.sampleFiltersCopyEffect}}
+<div class="haplotype-selections">
+  <p role="status">{{this.haplotypeSelectionMessage}}</p>
+  {{#if this.selectedHaplotypes.length}}
+    <strong>Applied haplotypes (manual SNP edits are allowed)</strong>
+    <ul>
+      {{#each this.selectedHaplotypes as |entry|}}
+        <li>
+          {{entry.name}}: {{entry.summary}}
+          <button type="button" {{on "click" (fn this.haplotypeToggle entry.feature)}}>Remove</button>
+        </li>
+      {{/each}}
+    </ul>
+  {{/if}}
+</div>
 {{!-- this.gtBlockViewEffect --}}
 {{will-destroy this.onWillDestroy}}
 
