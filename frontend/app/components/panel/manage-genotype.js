@@ -598,6 +598,22 @@ export default class PanelManageGenotypeComponent extends Component {
 
     //--------------------------------------------------------------------------
     if (userSettings.selectedDatasetId) {
+      /* .setSelectedDataset() sets userSettings.selectedDatasetId, which could
+       * be omitted in this case for efficiency if it is causing lots of
+       * re-evaluation of Computed Properties. */
+      this.setSelectedDataset(userSettings.selectedDatasetId);
+      /* related : selectDataset(datasetId), which does .setSelectedDataset()
+       * and .mut_axisBrushBlockIndex().  .axisBrushBlockIndex is also set to 0
+       * by brushedOrViewedVCFBlocks() -> lookupBlockWithinBlocks(), but that is
+       * after render has started.
+       *
+       * The value of .gtDatasetIds derives back to
+       * .axisBrushService.brushedAxes which may be always defined.
+       */
+      if (this.gtDatasetIds) {
+        this.axisBrushBlockIndex = this.gtDatasetIds.indexOf(this.activeDatasetId);
+      }
+
       const selectedSamples = userSettings.vcfGenotypeSamplesSelected[userSettings.selectedDatasetId];
       if (selectedSamples || (this.selectedSamplesText === undefined)) {
         later(() => this.selectedSamplesText = selectedSamples ? selectedSamples.join('\n') : '');
@@ -2471,7 +2487,7 @@ export default class PanelManageGenotypeComponent extends Component {
    * input in genotype-samples, where it was originally displayed, and also
    * reduced by this.vcfGenotypeSamplesDataset() : filterSelectedSamples.
    */
-  @computed('selectedSamples.length')
+  @computed('selectedSamples.length', 'activeDataset')
   get genolinkSearchURL() { 
     const
     fnName = 'genolinkSearchURL',
@@ -3062,6 +3078,7 @@ export default class PanelManageGenotypeComponent extends Component {
    * .urlOptions.advanced and .devel-visible
    */
   genotypeSamplesFilteredByHaplotypes(vcfBlock) {
+    if (this.isDestroying) { return undefined; }
     const
     fnName = 'genotypeSamplesFilteredByHaplotypes',
     /** selectedSNPsInBrushedDomain() uses .sampleFilterTypeName */
@@ -3127,7 +3144,7 @@ export default class PanelManageGenotypeComponent extends Component {
      * array, but the requirement is simply to show to the user when there is a
      * samples request in process, as the request may take seconds.
      */
-    later(() => Ember_set(this, 'samplesRequestDescription', requestDescription));
+    later(() => this.isDestroying || Ember_set(this, 'samplesRequestDescription', requestDescription));
 
 
     let textP;
@@ -3140,6 +3157,7 @@ export default class PanelManageGenotypeComponent extends Component {
         {} );
       textP.then(
         (text) => {
+          if (this.isDestroying) { return; }
           later(() => Ember_set(this, 'samplesRequestDescription', ''));
           let t = text?.text ?? text;
           /** Germinate result may be received by frontend or server. */
