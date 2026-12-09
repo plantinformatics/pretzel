@@ -2,6 +2,11 @@
 
 {{this.selectedSampleEffect}}
 {{this.sampleFiltersCopyEffect}}
+{{!-- this.gtBlockViewEffect --}}
+{{will-destroy this.onWillDestroy}}
+
+{{!-- --------------------------------------------------------------------- --}}
+
 <div class="haplotype-selections">
   <p role="status">{{this.haplotypeSelectionMessage}}</p>
   {{#if this.selectedHaplotypes.length}}
@@ -16,8 +21,6 @@
     </ul>
   {{/if}}
 </div>
-{{!-- this.gtBlockViewEffect --}}
-{{will-destroy this.onWillDestroy}}
 
 {{!-- --------------------------------------------------------------------- --}}
 
