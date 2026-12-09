@@ -44,15 +44,46 @@ The blast database file names have these suffixes :
 ```
 They are each prefixed with a common name, e.g. dataset.fasta.
 
+### Pretzel Dataset name fields
 Pretzel datasets have a displayName, which appears in the Dataset Explorer in the left panel, and datasetId which identifies the dataset uniquely in the MongoDB database.
+
+Datasets have an id and often a display name.  The id is the unique id used in the MongoDb database, and this also appears in the upload spreadsheet, e.g. 'Genome|<datasetId>'.
+The display name is displayed in the GUI in the Dataset Explorer in the left panel.
+In some parts of the GUI the dataset id is displayed because it is shorter.
+The dataset may also have a shortName, which is then displayed in the axis title.
+The shortName and displayName are part of the dataset Metadata.
+Only the dataset id is used in the names of the blast and vcf directories.
+(The documentation often refers to the dataset id as datasetId).
+
+### Blast dataset name
+
 The design of Pretzel allows the blast dataset name to be different to the Pretzel datasetId, which is useful when the database is the output of a pipeline which may be re-run, or there may be a soft-link to a shared data repository where it is not desired to change the name.
 
-This is enabled by the following configuration : within $blastDir/datasetId/, for each dataset X, there are 2 entries :
-- X.dir  which contains the blast database files;  this may be a directory, or a soft link to a directory in a separate data volume.
-- X.dbName which is a text file containing the blast db file name prefix, e.g. dataset.fasta.
+This is enabled by the following configuration : within $blastDir/datasetId/, for each dataset `$datasetId`, there are 2 entries :
+- `$datasetId.dir`  which contains the blast database files;  this may be a directory, or a soft link to a directory in a separate data volume.
+- `$datasetId.dbName` which is a text file containing the blast db file name prefix, e.g. dataset.fasta.
 
+In the above `$datasetId` represents a variable used to refer to the dataset id.
+
+So the required directory and file are :
+- `$blastDir/datasetId/$datasetId.dir/`
+- `$blastDir/datasetId/$datasetId.dbName`
+
+For example :
+- ~/pretzelDir/data/blast/Wheat_IWGSC_RefSeq_v1.0.dir/
+- ~/pretzelDir/data/blast/Wheat_IWGSC_RefSeq_v1.0.dbName
+
+In this example :
+- copy the blast database files into Wheat_IWGSC_RefSeq_v1.0.dir/
+- and create a text file Wheat_IWGSC_RefSeq_v1.0.dbName with the prefix of the blastdb in it.
+In this case the prefix of the blastdb will be something like Wheat_IWGSC_RefSeq_v1.0.fa.
+Note that the prefix of the blastdb may be different to the dataset id, which is why the file .dbName is required.
+
+### Separate data volume
 It may be preferred to keep the blast database files separate from the datasetId configuration,
 so there is also conventionally a directory $blastDir/GENOME_REFERENCES/, which can contain a directory for each blast database, and the X.dir can be a soft-link to this
+
+
 
 
 
