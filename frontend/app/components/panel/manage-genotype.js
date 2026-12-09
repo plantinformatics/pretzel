@@ -3521,6 +3521,14 @@ export default class PanelManageGenotypeComponent extends Component {
   @action
   blockSetup(vcfBlock) {
     const fnName = 'blockSetup';
+    /* This supports only a single Genotype Table (manage-genotype); the table
+     * uses so much area that it doesn't seem worth supporting the possibility
+     * of multiple in one tab until that is a requirement.
+     */
+    if (vcfBlock[Symbol.for('manageGenotype')] !== this) {
+      vcfBlock[Symbol.for('manageGenotype')] = this;
+    }
+
     if (! vcfBlock.hasOwnProperty('genotypeSamplesFilteredByHaplotypes')) {
       dLog(fnName, vcfBlock.brushName);
 
@@ -3541,7 +3549,8 @@ export default class PanelManageGenotypeComponent extends Component {
         'controls.userSettings.genotype.filterSamplesByHaplotype',
         'controls.userSettings.genotype.matchHet',
         'controls.userSettings.genotype.allowMissing',
-        () => this.genotypeSamplesFilteredByHaplotypes(vcfBlock));
+        () => vcfBlock[Symbol.for('manageGenotype')]
+          .genotypeSamplesFilteredByHaplotypes(vcfBlock));
       defineProperty(vcfBlock, 'genotypeSamplesFilteredByHaplotypes', cp);
     }
 
