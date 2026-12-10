@@ -1916,7 +1916,14 @@ export default Model.extend({
           /** currently the spreadsheet may define value start&end, could verify by checking this against calculated value. */
           let f_value = f.get('value')
               .filter((v) => (v !== undefined) && (v !== null));
-          /** Flanking Markers take precedence, if defined in parentFeatures and
+          /** Haplotype may have .snpPositions, which takes precedence over .flankingMarkers */
+          const snpPositions = f.get('values.snpPositions');
+          if (snpPositions?.length) {
+            const extent = d3.extent(snpPositions);
+            f.set('value', extent);
+            value = extent;
+          } else
+          /** Flanking Markers take precedence over .value[], if defined in parentFeatures and
            * they have non-empty .value[] */
           if (true) /*(f.value[0] === null)*/ {
             let
