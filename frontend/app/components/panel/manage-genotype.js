@@ -20,6 +20,7 @@ import { uniq, uniqWith, intersection } from 'lodash/array';
 import createIntervalTree from 'interval-tree-1d';
 
 import NamesFilters from '../../utils/data/names-filters';
+import { haplotypeTargetResolve, haplotypeDefinition, haplotypeOverlap } from '../../utils/data/haplotype-selection';
 import { toPromiseProxy, toArrayPromiseProxy, addObjectArrays, arrayClear } from '../../utils/ember-devel';
 import { thenOrNow, contentOf, pollCondition, promiseThrottle } from '../../utils/common/promises';
 import { responseTextParseHtml } from '../../utils/domElements';
@@ -597,6 +598,22 @@ export default class PanelManageGenotypeComponent extends Component {
 
     //--------------------------------------------------------------------------
     if (userSettings.selectedDatasetId) {
+      /* .setSelectedDataset() sets userSettings.selectedDatasetId, which could
+       * be omitted in this case for efficiency if it is causing lots of
+       * re-evaluation of Computed Properties. */
+      this.setSelectedDataset(userSettings.selectedDatasetId);
+      /* related : selectDataset(datasetId), which does .setSelectedDataset()
+       * and .mut_axisBrushBlockIndex().  .axisBrushBlockIndex is also set to 0
+       * by brushedOrViewedVCFBlocks() -> lookupBlockWithinBlocks(), but that is
+       * after render has started.
+       *
+       * The value of .gtDatasetIds derives back to
+       * .axisBrushService.brushedAxes which may be always defined.
+       */
+      if (this.gtDatasetIds) {
+        this.axisBrushBlockIndex = this.gtDatasetIds.indexOf(this.activeDatasetId);
+      }
+
       const selectedSamples = userSettings.vcfGenotypeSamplesSelected[userSettings.selectedDatasetId];
       if (selectedSamples || (this.selectedSamplesText === undefined)) {
         later(() => this.selectedSamplesText = selectedSamples ? selectedSamples.join('\n') : '');
@@ -1069,6 +1086,7 @@ export default class PanelManageGenotypeComponent extends Component {
   sampleFiltersClear(buttonTarget) {
     const fnName = 'sampleFiltersClear';
     const filterTypeName = this.args.userSettings.sampleFilterTypeName;
+    if (filterTypeName === 'feature') this.haplotypeSelectionsClear();
     dLog(fnName, filterTypeName);
     const
     abBlocks = this.brushedOrViewedVCFBlocks;
@@ -1154,6 +1172,9 @@ export default class PanelManageGenotypeComponent extends Component {
     previous_gtBlocks = this. previous_gtBlocks,
     changed = ! arraysSameReferences(previous_gtBlocks, this.gtBlocks);
     if (changed) {
+      if (this.selectedHaplotypes.length) {
+        this.haplotypeSelectionsClear('Haplotype selections cleared because genotype datasets changed.');
+      }
       this.previous_gtBlocks = this.gtBlocks,
     /** allow time for brushed features to be loaded.
      * Later, we can update after additional features are loaded, and also
@@ -1631,87 +1652,118 @@ export default class PanelManageGenotypeComponent extends Component {
    * Also accept : {'A', 'C', 'T', 'G'}, which is likely what users will have
    * for the SNPs selected via GWAS.
    */
-  featureToggleByName(featureName, allele) {
-    function blockFindFeatureByName(block)
-    {
-      return block.features.findBy('name', featureName);
-    }
-    const
-    fnName = 'featureToggleByName',
-    /** find the first feature in each of .gtBlocks which matches featureName.
-     * It is possible for feature name to be duplicated within a block,
-     * but it is not expected or useful in VCF datasets.
-     */
-    features = this.gtBlocks.map(blockFindFeatureByName).filter(f => f);
-    dLog(fnName, featureName, allele, features);
-
-    if (! features.length) {
-      dLog(fnName, featureName, 'not found in', this.gtBlocks.mapBy('brushName').join(', '));
-    }
-
-    const featureToggle = (feature) => {
-      const
-      values = feature.values,
-      /** will probably standardise on Ref / Alt capitalisation, now that it is
-       * a recognised input field. */
-      ref = values.Ref || values.ref || values.REF,
-      alt = values.Alt || values.alt || values.ALT,
-      /** value is {'Ref'|'Alt'|'Null'}  */
-      columnName =
-        (allele === ref) ? 'Ref' : (allele == alt) ? 'Alt' : allele2ColumnName[allele];
-      if (! columnName) {
-        console.log(fnName, featureName, allele, 'not matched', ref, alt, columnName);
-      } else {
-        this.featureToggle(feature, columnName);
-      }
-    };
-
-    features.forEach(featureToggle);
-  }
-
-  /** Toggle each of the SNPs listed as .flankingMarkers in the given Haplotype Feature.
-   * Use the .Allele to provide the columnName for each SNP.
-   */
-  haplotypeToggle(haplotypeFeature) {
-    const
-    fnName = 'haplotypeToggle',
-    values = haplotypeFeature.values,
-    /** expect that .Allele is nucleotides, not numeric */
-    alleles = [... values.Allele],
-    featureNames = values.flankingMarkers;
-
-    //--------------------------------------------------------------------------
-    /** .brushedOrViewedVCFBlocksVisible (i.e. .gtBlocks) has
-     * .filterBy('visible') but also does .filterBy('brushedDomain');
-     */
-    if (! this.brushedOrViewedVCFBlocks.filterBy('block.visible').length) {
-      this.haplotypeInactiveMessage = 'View a VCF Genotype dataset to enable Haplotype selection.';
-      dLog(fnName, 'no brushedOrViewedVCFBlocks', this.brushedOrViewedVCFBlocks, alleles, values.Allele, values.flankingMarkers);
-      return;
-    } else {
-      this.haplotypeInactiveMessage = null;
-    }
-    //--------------------------------------------------------------------------
-
-
-    featureNames.forEach((featureName, i) => {
-      const a = alleles[i];
-      function logMsg(msg) {
-        dLog(fnName, msg, i, a, alleles, values.Allele, values.flankingMarkers);
-      }
-      if (! a) {
-        logMsg('no char at');
-      } else if (a == '.') {
-        /* It is easy at this point to accept '.', indicating the feature
-         * genotype value is not constrained.
-         * (this is for trial - suggested by a user) */
-        logMsg('skip');
-      } else {
-        logMsg('toggle');
-        this.featureToggleByName(featureName, a);
+  featureToggleByName(key, allele, options = {}) {
+    const targets = [], reports = [];
+    const blocks = options.blocks || this.gtBlocks;
+    blocks.forEach(block => {
+      const result = haplotypeTargetResolve(block.features, key, allele, options.keyType);
+      reports.push({block, key, ...result});
+      if (result.feature) {
+        targets.push(result);
+        if (!options.dryRun) {
+          if (options.selected === undefined) {
+            this.featureToggle(result.feature, result.columnName);
+          } else {
+            this.featureSelectionSet(result.feature, result.columnName, options.selected);
+          }
+        }
       }
     });
+    return {targets, reports};
+  }
+
+  /** Explicit state for haplotype application; manual clicks retain toggle semantics. */
+  featureSelectionSet(feature, columnName, selected) {
+    const filters = this.blockSampleFilters(feature.get('blockId'), 'feature');
+    const present = filters.includes(feature);
+    if (selected) {
+      if (!present || feature[matchRefSymbol] !== MatchRef.columnNameToMatchRef[columnName]) {
+        this.featureToggle(feature, columnName);
+      }
+    } else if (present) {
+      // Remove using the CURRENT allele, including manually edited Ref/Alt/Null.
+      this.featureToggle(feature, MatchRef.matchRef2Text[feature[matchRefSymbol]]);
+    }
+  }
+
+  @tracked selectedHaplotypes = [];
+  @tracked haplotypeSelectionMessage = null;
+
+  /** Applying a haplotype snapshots loaded targets; manual edits remain unrestricted. */
+  @action
+  haplotypeToggle(haplotypeFeature) {
+    const selected = this.selectedHaplotypes.find(entry => entry.feature === haplotypeFeature);
+    if (selected) {
+      selected.targets.forEach(target => this.featureSelectionSet(target.feature, target.columnName, false));
+      this.selectedHaplotypes = this.selectedHaplotypes.filter(entry => entry !== selected);
+      this.haplotypeSelectionMessage = haplotypeFeature.name + ' deselected.';
+      this.haplotypeFiltersApply();
+      return {accepted: true, selected: false};
+    }
+    const sourceBlock = contentOf(haplotypeFeature.get('blockId'));
+    const reference = contentOf(sourceBlock.referenceBlock);
+    const blocks = this.gtBlocks.filter(block => reference && contentOf(block.referenceBlock) === reference);
+    if (!blocks.length) {
+      this.haplotypeSelectionMessage = 'View a VCF Genotype dataset on this reference chromosome to enable Haplotype selection.';
+      return {accepted: false};
+    }
+    let definition;
+    try {
+      definition = haplotypeDefinition(haplotypeFeature.values);
+    } catch (error) {
+      this.haplotypeSelectionMessage = error.message;
+      return {accepted: false};
+    }
+    const {keys, alleles, keyType} = definition;
+    const positions = keyType === 'position' ? keys.slice() : [];
+    const names = keyType === 'name' ? keys.slice() : [];
+    const targets = [], summaries = [];
+    // Resolve coordinates even for wildcard or allele-mismatching sites: overlap
+    // is about declared SNPs, not just targets which happen to apply today.
+    blocks.forEach(block => {
+      let applied = 0, unmatched = 0, alleleMismatch = 0, ambiguous = 0;
+      keys.forEach((key, index) => {
+        if (keyType === 'name') {
+          Array.from(block.features || []).filter(feature => feature.name === key).forEach(feature => {
+            const position = Number(feature.value_0 ?? feature.value?.[0]);
+            if (Number.isSafeInteger(position) && !positions.includes(position)) positions.push(position);
+          });
+        }
+        if (alleles[index] === '.') return;
+        const result = this.featureToggleByName(key, alleles[index], {blocks: [block], keyType, dryRun: true});
+        result.reports.forEach(report => {
+          if (report.reason === 'unmatched') unmatched++;
+          else if (report.reason === 'ambiguous') ambiguous++;
+          else if (report.reason === 'alleleMismatch') alleleMismatch++;
+          else applied++;
+        });
+        result.targets.forEach(target => {
+          if (!targets.some(existing => existing.feature === target.feature)) targets.push(target);
+        });
+      });
+      summaries.push(`${block.get('datasetId.id')}: ${applied} SNPs selected, ${unmatched} not present in loaded SNPs, ${alleleMismatch} allele mismatches, ${ambiguous} ambiguous.`);
+    });
+    const entry = {feature: haplotypeFeature, name: haplotypeFeature.name, reference, positions, names, targets};
+    const overlap = haplotypeOverlap(entry, this.selectedHaplotypes);
+    if (overlap) {
+      const shared = positions.filter(position => overlap.positions.includes(position));
+      const sharedNames = names.filter(name => overlap.names.includes(name));
+      this.haplotypeSelectionMessage = `${entry.name} was not selected: SNPs overlap with ${overlap.name} (${[...shared, ...sharedNames].join(', ')}).`;
+      return {accepted: false};
+    }
+    targets.forEach(target => this.featureSelectionSet(target.feature, target.columnName, true));
+    entry.summary = summaries.join(' ');
+    this.selectedHaplotypes = [...this.selectedHaplotypes, entry];
+    this.haplotypeSelectionMessage = entry.summary;
     this.haplotypeFiltersApply();
+    return {accepted: true, selected: true};
+  }
+
+  haplotypeSelectionsClear(message = null) {
+    this.selectedHaplotypes.forEach(entry => entry.targets.forEach(target =>
+      this.featureSelectionSet(target.feature, target.columnName, false)));
+    this.selectedHaplotypes = [];
+    this.haplotypeSelectionMessage = message;
   }
 
   //----------------------------------------------------------------------------
@@ -2435,7 +2487,7 @@ export default class PanelManageGenotypeComponent extends Component {
    * input in genotype-samples, where it was originally displayed, and also
    * reduced by this.vcfGenotypeSamplesDataset() : filterSelectedSamples.
    */
-  @computed('selectedSamples.length')
+  @computed('selectedSamples.length', 'activeDataset')
   get genolinkSearchURL() { 
     const
     fnName = 'genolinkSearchURL',
@@ -3026,6 +3078,7 @@ export default class PanelManageGenotypeComponent extends Component {
    * .urlOptions.advanced and .devel-visible
    */
   genotypeSamplesFilteredByHaplotypes(vcfBlock) {
+    if (this.isDestroying) { return undefined; }
     const
     fnName = 'genotypeSamplesFilteredByHaplotypes',
     /** selectedSNPsInBrushedDomain() uses .sampleFilterTypeName */
@@ -3091,7 +3144,7 @@ export default class PanelManageGenotypeComponent extends Component {
      * array, but the requirement is simply to show to the user when there is a
      * samples request in process, as the request may take seconds.
      */
-    later(() => Ember_set(this, 'samplesRequestDescription', requestDescription));
+    later(() => this.isDestroying || Ember_set(this, 'samplesRequestDescription', requestDescription));
 
 
     let textP;
@@ -3104,6 +3157,7 @@ export default class PanelManageGenotypeComponent extends Component {
         {} );
       textP.then(
         (text) => {
+          if (this.isDestroying) { return; }
           later(() => Ember_set(this, 'samplesRequestDescription', ''));
           let t = text?.text ?? text;
           /** Germinate result may be received by frontend or server. */
@@ -3467,6 +3521,14 @@ export default class PanelManageGenotypeComponent extends Component {
   @action
   blockSetup(vcfBlock) {
     const fnName = 'blockSetup';
+    /* This supports only a single Genotype Table (manage-genotype); the table
+     * uses so much area that it doesn't seem worth supporting the possibility
+     * of multiple in one tab until that is a requirement.
+     */
+    if (vcfBlock[Symbol.for('manageGenotype')] !== this) {
+      vcfBlock[Symbol.for('manageGenotype')] = this;
+    }
+
     if (! vcfBlock.hasOwnProperty('genotypeSamplesFilteredByHaplotypes')) {
       dLog(fnName, vcfBlock.brushName);
 
@@ -3487,7 +3549,8 @@ export default class PanelManageGenotypeComponent extends Component {
         'controls.userSettings.genotype.filterSamplesByHaplotype',
         'controls.userSettings.genotype.matchHet',
         'controls.userSettings.genotype.allowMissing',
-        () => this.genotypeSamplesFilteredByHaplotypes(vcfBlock));
+        () => vcfBlock[Symbol.for('manageGenotype')]
+          .genotypeSamplesFilteredByHaplotypes(vcfBlock));
       defineProperty(vcfBlock, 'genotypeSamplesFilteredByHaplotypes', cp);
     }
 

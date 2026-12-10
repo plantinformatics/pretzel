@@ -63,3 +63,69 @@ module('Unit | Component | panel/manage-genotype | missing haplotype calls', fun
     assert.deepEqual(get(block, 'genotypeSamplesFilteredByHaplotypes'), ['exact', 'missing']);
   });
 });
+
+module('Unit | Component | panel/manage-genotype | explicit SNP state', function() {
+  test('selection is idempotent and removal uses the manually edited allele', function(assert) {
+    const feature = EmberObject.create({blockId: EmberObject.create()});
+    const filters = [];
+    const symbol = Symbol.for('matchRef');
+    const calls = [];
+    const context = {
+      blockSampleFilters: () => filters,
+      featureToggle(target, column) {
+        calls.push(column);
+        const value = {Ref: true, Alt: false, Null: null}[column];
+        const index = filters.indexOf(target);
+        if (index >= 0 && target[symbol] === value) {
+          filters.splice(index, 1);
+        } else if (index < 0) {
+          filters.push(target);
+        }
+        target[symbol] = value;
+      },
+    };
+    const apply = (selected) => methods.featureSelectionSet.call(context, feature, 'Ref', selected);
+    apply(true);
+    apply(true);
+    assert.deepEqual(calls, ['Ref']);
+    context.featureToggle(feature, 'Alt');
+    apply(false);
+    assert.deepEqual(filters, []);
+    assert.equal(calls[calls.length - 1], 'Alt');
+    const count = calls.length;
+    apply(false);
+    assert.equal(calls.length, count, 'already-off SNP stays off');
+  });
+});
+
+module('Unit | Component | panel/manage-genotype | haplotype application', function() {
+  test('overlap is atomic and deselection clears only the original loaded snapshot', function(assert) {
+    const reference = EmberObject.create({id: 'reference'});
+    const snp = (name, position) => EmberObject.create({name, value_0: position, values: {ref: 'A', alt: 'G'}});
+    const first = snp('rs1', 100);
+    const block = EmberObject.create({referenceBlock: reference, features: [first], datasetId: {id: 'vcf'}});
+    const source = EmberObject.create({referenceBlock: reference});
+    const h1 = EmberObject.create({name: 'H1', blockId: source, values: {snpPositions: [100, 200], Allele: 'AA'}});
+    const h2 = EmberObject.create({name: 'H2', blockId: source, values: {snpPositions: [200], Allele: 'A'}});
+    const active = new Set();
+    const context = {
+      gtBlocks: [block], selectedHaplotypes: [],
+      featureToggleByName: methods.featureToggleByName,
+      featureSelectionSet(feature, column, selected) { selected ? active.add(feature) : active.delete(feature); },
+      haplotypeFiltersApply() {},
+    };
+    assert.true(methods.haplotypeToggle.call(context, h1).accepted);
+    assert.true(active.has(first));
+    assert.false(methods.haplotypeToggle.call(context, h2).accepted, 'unloaded declared overlap still rejects');
+    assert.equal(context.selectedHaplotypes.length, 1);
+    active.delete(first); // user manually toggles it off
+    const later = snp('rs2', 200);
+    block.features.push(later);
+    active.add(later); // unrelated manual selection after loading
+    methods.haplotypeToggle.call(context, h1);
+    assert.false(active.has(first), 'already-off SNP stays off');
+    assert.true(active.has(later), 'later-loaded SNP is outside the removal snapshot');
+    methods.haplotypeToggle.call(context, h1);
+    assert.equal(context.selectedHaplotypes[0].targets.length, 2, 'reselection includes new loaded SNPs');
+  });
+});
