@@ -1744,13 +1744,17 @@ export default Model.extend({
           }
           /** If there are values in f other than [0] then could use f.mapBy('value').flat() */
           const features = f[0].value;
-          return [f, this.referencedFeaturesOf(features)];})
+          // Position-based haplotypes need no parent marker lookup. Calculate
+          // them immediately, even if a lookup for other features later fails.
+          this.valueCompute(features, []);
+          const namedFeatures = features.filter(feature => !feature.get('values.snpPositions')?.length);
+          return [f, this.referencedFeaturesOf(namedFeatures)];})
       // parentBlockFeatures = ;
       // parentBlockFeatures // allSettled([features, parentBlockFeatures])
         .then((ps) => {
           let parentFeatures = ps[1];
           // dLog(fnName, 'parentFeatures', this.name, this.id, ps, parentFeatures);
-          return parentFeatures && parentFeatures.then((pf) => {
+          return Promise.resolve(parentFeatures || []).then((pf) => {
             // dLog(fnName, 'features', this.name, this.id, pf, ps[0][0].value);
             /** referencedFeatures() yields an array of Features : pf */
             let features = ps[0][0].value,
@@ -1905,10 +1909,10 @@ export default Model.extend({
    * @param features of this block
    * @param parentFeatures features of the parent / reference block
    */
-  valueCompute(features, parentFeatures) {
+  valueCompute(features, parentFeatures = []) {
     const fnName = 'valueCompute';
     dLog(fnName, features?.length, parentFeatures?.length);
-    if (features?.length && parentFeatures?.length) {
+    if (features?.length) {
       let
       featuresExtents =
         features.map((f) => {
@@ -1929,7 +1933,7 @@ export default Model.extend({
             let
             flankingNames = f.get('values.flankingMarkers') || [],
             flanking = flankingNames.map((fmName) => {
-              let fm = parentFeatures.findBy('name', fmName);
+              let fm = parentFeatures.find(feature => feature.name === fmName);
               if (! fm) {
                 dLog(fnName, fmName, parentFeatures);
               }
