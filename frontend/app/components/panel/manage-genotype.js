@@ -611,7 +611,10 @@ export default class PanelManageGenotypeComponent extends Component {
        * .axisBrushService.brushedAxes which may be always defined.
        */
       if (this.gtDatasetIds) {
-        this.axisBrushBlockIndex = this.gtDatasetIds.indexOf(this.activeDatasetId);
+        const index = this.gtDatasetIds.indexOf(this.activeDatasetId);
+        if (index !== -1) {
+          this.axisBrushBlockIndex = index;
+        }
       }
 
       const selectedSamples = userSettings.vcfGenotypeSamplesSelected[userSettings.selectedDatasetId];

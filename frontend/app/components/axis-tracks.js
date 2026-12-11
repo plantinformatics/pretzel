@@ -2346,7 +2346,7 @@ export default InAxis.extend({
     let blockState = EmberObject.create();
     let blockS = this.lookupBlockView(blockId);
     blockState.subElements = blockS.block.get('isSubElements');
-    blockState.region = (blockS.block.get('datasetId._meta.type') === 'QTL') ? 'right' : 'centre';
+    blockState.region = (blockS.block.get('isQTL')) ? 'right' : 'centre';
     blockState.useAxisBlocks = (blockState.region === 'centre') ? useAxisBlocks : false;
     dLog('constructAxisTracksBlock', blockId, blockState);
     return blockState;
